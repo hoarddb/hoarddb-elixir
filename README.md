@@ -106,6 +106,7 @@ Every verb takes the bucket first and options last, and answers `{:ok, result}` 
 | `:known_servers` | The path of a file recording the key of each trusted node. |
 | `:insecure` | `true` accepts any key. For a node you started yourself on this machine; it is loud about it. |
 | `:dial_timeout`, `:request_timeout` | Milliseconds a connect with its login may take, and a call may wait for its answer. |
+| `:eager_dial` | `true` connects and logs in before `start_link` returns, so a wrong address, key or password fails there. Default `false`: nothing is dialled until the first call. |
 
 Trust is decided during the TLS handshake, before any password is sent, in this order: a pin (`:fingerprint` or `:fingerprints`) first; with no pin, the `:known_servers` file; with neither, `insecure: true`, which you must write out. A connection with none of the three is refused before anything is dialled. A pin mismatch is final: there is no prompt and no re-trust.
 
@@ -121,6 +122,8 @@ Every error the driver returns on purpose is a `Hoarddb.Client.Error` (a connect
 | `:unknown_outcome` | A write was sent and its resend after a lost connection was lost too. Send it again only under the `request_id` the error names. |
 | `:no_node` | No member of the ring could be reached. |
 | `:bad_option`, `:bad_reply` | The call, or the node's answer, was malformed. |
+| `:lagging_node` | A node answered the login with an older copy of the account than this client logged in with; it may not have applied a password change yet. Nothing was sent to it. Retry in a moment or use another node; the client keeps using the others. |
+| `:password_changed` | The account's password changed after this client logged in (the same foreign copy seen again after 5 seconds, or from a second node). The client keeps no password, so it cannot log in again: start a new client with the new password. Every later dial returns this at once. |
 | `:no_trust`, `:pin_mismatch`, `:key_changed`, `:rejected`, ... | A connection could not be made; these are the `Hoarddb.Link.Error` kinds. A wrong password is `:rejected`. |
 
 Each verb has a bang variant (`Hoarddb.Bucket.get!/3`) that returns the result and raises the same error. `examples/errors.exs` triggers several of them and prints each message.

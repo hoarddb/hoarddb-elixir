@@ -30,6 +30,10 @@ defmodule Hoarddb.Client.Error do
       applied. Send it again under the same `request_id` to settle it.
     * `:no_node` - no member of the cluster could be reached.
     * `:bad_option`, `:bad_reply` - the call or the node's answer was malformed.
+    * `:lagging_node` - a node challenged the login with an older copy of the
+      account than this client logged in with; retry or use another node.
+    * `:password_changed` - the account's password changed after this client
+      logged in; make a new client with the new password.
     * a `Hoarddb.Link.Error` kind (`:no_trust`, `:pin_mismatch`, `:rejected`, ...)
       when a connection could not be made; `cause` holds that error.
 

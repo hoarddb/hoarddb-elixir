@@ -107,9 +107,11 @@ defmodule Hoarddb.Test.FakeNode do
   The server half of the login for account `user` with `password`: challenges,
   checks the proof, and answers AUTH_OK with a server-final the client can verify,
   or AUTH_FAIL (CREDENTIALS) when the proof is not the one the password makes.
-  Returns `:ok` or `:rejected`.
+  Returns `:ok` or `:rejected`. Options: `:salt` (the 16 bytes the node challenges
+  with, to play a node that holds an older or newer copy of the account) and
+  `:bad_signature`.
   """
-  @spec login(term(), String.t(), String.t(), keyword()) :: :ok | :rejected
+  @spec login(term(), String.t(), String.t(), keyword()) :: :ok | :rejected | :challenged_only
   def login(socket, user, password, options \\ []) do
     case login_if_open(socket, user, password, options) do
       :closed -> raise "the client closed before the login began"
@@ -118,7 +120,8 @@ defmodule Hoarddb.Test.FakeNode do
   end
 
   @doc "Like `login/3`, but `:closed` when the client hangs up before its first login frame."
-  @spec login_if_open(term(), String.t(), String.t(), keyword()) :: :ok | :rejected | :closed
+  @spec login_if_open(term(), String.t(), String.t(), keyword()) ::
+          :ok | :rejected | :closed | :challenged_only
   def login_if_open(socket, user, password, options \\ []) do
     case read_frame(socket) do
       {:ok, %Frame{opcode: @auth} = first} -> login_from(first, socket, user, password, options)
@@ -136,14 +139,27 @@ defmodule Hoarddb.Test.FakeNode do
     "n,," <> bare = message(first_payload)
     ["n=" <> ^user, "r=" <> client_nonce] = String.split(bare, ",")
 
-    salt = :crypto.strong_rand_bytes(16)
+    salt = Keyword.get_lazy(options, :salt, fn -> :crypto.strong_rand_bytes(16) end)
     nonce = client_nonce <> Base.encode64(:crypto.strong_rand_bytes(18))
     server_first = "r=#{nonce},s=#{Base.encode64(salt)},i=3,k=65536,l=1"
     send_frame(socket, @auth_challenge, first_id, document(%{"message" => server_first}))
 
-    {:ok, %Frame{opcode: @auth_proof, request_id: final_id, payload: final_payload}} =
-      read_frame(socket)
+    case read_frame(socket) do
+      {:ok, %Frame{opcode: @auth_proof} = proof} ->
+        finish_login(proof, socket, {bare, password, salt, nonce, server_first}, options)
 
+      {:error, _closed} ->
+        # The client read the challenge and hung up without a proof.
+        :challenged_only
+    end
+  end
+
+  defp finish_login(
+         %Frame{request_id: final_id, payload: final_payload},
+         socket,
+         {bare, password, salt, nonce, server_first},
+         options
+       ) do
     {:ok, keys} =
       Scram.derive(password, salt, %Scram.Parameters{
         iterations: 3,

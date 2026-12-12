@@ -54,13 +54,35 @@ defmodule Hoarddb.Link.Login do
           password_min_length: integer()
         }
 
+  @typedoc """
+  The keys one derivation made, with the salt and work factors it was made at. A
+  client keeps them and answers every later connection's challenge from them, so
+  Argon2id runs once per client.
+  """
+  @type derived :: %{salt: binary(), parameters: Scram.Parameters.t(), keys: Scram.Keys.t()}
+
   @doc """
   Logs `user` in with `password` over `exchange`. `address` only names the server in
   messages.
   """
   @spec run(String.t(), String.t(), String.t(), exchange()) :: {:ok, info()} | {:error, Error.t()}
   def run(user, password, address, exchange) do
-    with :ok <- usable(user, password),
+    case login(user, password, address, exchange, nil) do
+      {:ok, info, _derived} -> {:ok, info}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc """
+  Like `run/4`, and returns the keys the login used. With `derived` the password is
+  not needed and nothing is derived: a challenge at another salt or work factors is
+  refused with a `:salt_mismatch` error (carrying the `offer`) before any proof is
+  sent.
+  """
+  @spec login(String.t(), String.t() | nil, String.t(), exchange(), derived() | nil) ::
+          {:ok, info(), derived()} | {:error, Error.t()}
+  def login(user, password, address, exchange, derived) do
+    with :ok <- usable(user, password, derived),
          client_nonce = Base.encode64(:crypto.strong_rand_bytes(@client_nonce_bytes)),
          {:ok, first_message} <- scram(Scram.client_first(user, client_nonce)),
          {:ok, bare} <- scram(Scram.client_first_bare(user, client_nonce)),
@@ -68,21 +90,25 @@ defmodule Hoarddb.Link.Login do
          {:ok, server_first} <- challenge_message(challenge, user, address),
          {:ok, offered} <-
            challenge(Scram.parse_server_first(server_first, client_nonce), address),
-         {:ok, keys} <- derive(password, offered, address) do
+         {:ok, derived} <- keys_for(password, derived, offered, address) do
+      keys = derived.keys
       auth_message = Scram.auth_message(bare, server_first, offered.combined_nonce)
       proof = Scram.client_proof(keys.client_key, keys.stored_key, auth_message)
       final = Scram.client_final(offered.combined_nonce, proof)
 
       with {:ok, reply} <- exchange.(@auth_proof, document([{"message", Value.string(final)}])),
            :ok <- accepted_frame(reply, user, address) do
-        accepted(reply.payload, keys.server_key, auth_message, user, address)
+        with {:ok, info} <-
+               accepted(reply.payload, keys.server_key, auth_message, user, address) do
+          {:ok, info, derived}
+        end
       end
     end
   end
 
-  defp usable(user, password) do
+  defp usable(user, password, derived) do
     cond do
-      password == "" ->
+      derived == nil and password in [nil, ""] ->
         {:error,
          Error.new(
            :rejected,
@@ -124,10 +150,10 @@ defmodule Hoarddb.Link.Login do
 
   defp document(pairs), do: pairs |> Document.new() |> Writer.write()
 
-  defp derive(password, offered, address) do
+  defp keys_for(password, nil, offered, address) do
     case Scram.derive(password, offered.salt, offered.parameters) do
       {:ok, keys} ->
-        {:ok, keys}
+        {:ok, %{salt: offered.salt, parameters: offered.parameters, keys: keys}}
 
       {:error, message} ->
         {:error,
@@ -136,6 +162,23 @@ defmodule Hoarddb.Link.Login do
            "The server at #{address} sent a login challenge this driver cannot derive " <>
              "from: #{message}. Fix: connect to a hoardDB node of this version; check that the address names a hoardDB server."
          )}
+    end
+  end
+
+  defp keys_for(_password, derived, offered, address) do
+    if Hoarddb.Link.Credential.fits?(derived, {offered.salt, offered.parameters}) do
+      {:ok, derived}
+    else
+      {:error,
+       %{
+         Error.new(
+           :salt_mismatch,
+           "The server at #{address} challenged with a salt or work factors other than the " <>
+             "ones this client derived its keys at, so no proof was sent. Fix: retry in a " <>
+             "moment or use another node."
+         )
+         | offer: {offered.salt, offered.parameters}
+       }}
     end
   end
 

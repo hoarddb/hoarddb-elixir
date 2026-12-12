@@ -48,6 +48,9 @@ defmodule Hoarddb.Client do
       a member other than the seed is given at most 5000).
     * `:request_timeout` - milliseconds a call may spend, refusals and waits
       included (default 30000).
+    * `:eager_dial` - `true` to connect to a seed and log in before `start_link/1`
+      returns, so a wrong address, key or password fails there and not on the
+      first call (default `false`: nothing is dialled until a call needs it).
     * `:clock` - a `Hoarddb.Client.Clock` (default the system clock); tests pass
       their own so nothing sleeps.
     * `:name` - registers the client process.
@@ -61,6 +64,7 @@ defmodule Hoarddb.Client do
   alias Hoarddb.Client.Request
   alias Hoarddb.Client.Topology
   alias Hoarddb.Link
+  alias Hoarddb.Link.Credential
   alias Hoarddb.Trust.Policy
   alias Hoarddb.Wire.Frame
 
@@ -77,15 +81,17 @@ defmodule Hoarddb.Client do
     :fingerprints,
     :known_servers,
     :insecure,
+    :derived,
     :dial_timeout,
     :request_timeout
   ]
 
   defmodule State do
     @moduledoc false
-    @enforce_keys [:options, :seeds, :clock, :request_timeout]
+    @enforce_keys [:options, :seeds, :clock, :request_timeout, :credential]
     defstruct [
       :options,
+      :credential,
       :seeds,
       :clock,
       :request_timeout,
@@ -98,24 +104,54 @@ defmodule Hoarddb.Client do
   end
 
   @doc """
-  Starts the client. Nothing is dialled yet; a missing or mixed option fails here,
-  with the option and the fix named.
+  Starts the client. Nothing is dialled yet unless `eager_dial: true` is given; a
+  missing or mixed option fails here, with the option and the fix named. With
+  `eager_dial: true` a seed that cannot be reached, or that refuses the key or the
+  login, is returned here as the error.
   """
   @spec start_link(keyword()) :: {:ok, pid()} | {:error, Error.t()}
   def start_link(options) when is_list(options) do
     with {:ok, seeds} <- seeds(options),
          :ok <- text_option(options, :user),
          :ok <- text_option(options, :password),
+         :ok <- eager_option(options),
          {:ok, _policy} <- trust(hd(seeds), options) do
       state = %State{
         options: options,
         seeds: seeds,
+        credential: Credential.new(Keyword.fetch!(options, :user)),
         clock: Keyword.get(options, :clock, Clock.real()),
         request_timeout: Keyword.get(options, :request_timeout, 30_000)
       }
 
       genserver_options = Keyword.take(options, [:name])
-      GenServer.start_link(__MODULE__, state, genserver_options)
+
+      with {:ok, client} <- GenServer.start_link(__MODULE__, state, genserver_options) do
+        if Keyword.get(options, :eager_dial, false), do: dial_now(client), else: {:ok, client}
+      end
+    end
+  end
+
+  defp dial_now(client) do
+    case GenServer.call(client, :eager_dial, :infinity) do
+      :ok ->
+        {:ok, client}
+
+      {:error, %Error{} = error} ->
+        GenServer.stop(client, :normal)
+        {:error, error}
+    end
+  end
+
+  defp eager_option(options) do
+    case Keyword.get(options, :eager_dial, false) do
+      flag when is_boolean(flag) ->
+        :ok
+
+      _other ->
+        bad_option(
+          "Option eager_dial: is true or false. Fix: pass eager_dial: true, or leave it out."
+        )
     end
   end
 
@@ -227,6 +263,13 @@ defmodule Hoarddb.Client do
   @impl GenServer
   def handle_call(:settings, _from, %State{} = state) do
     {:reply, %{clock: state.clock, request_timeout: state.request_timeout}, state}
+  end
+
+  def handle_call(:eager_dial, _from, %State{} = state) do
+    case pick(state, state.seeds, MapSet.new()) do
+      {:ok, _address, _link, state} -> {:reply, :ok, state}
+      {:error, error, state} -> {:reply, {:error, error}, state}
+    end
   end
 
   def handle_call(:open_connections, _from, %State{links: links} = state) do
@@ -424,7 +467,14 @@ defmodule Hoarddb.Client do
     end
   end
 
-  defp dial(%State{options: options, clock: clock} = state, address) do
+  defp dial(%State{credential: credential} = state, address) do
+    case Credential.ended(credential) do
+      nil -> dial_open(state, address)
+      %Link.Error{} = ended -> {:error, Error.from_link(ended), state}
+    end
+  end
+
+  defp dial_open(%State{options: options, clock: clock, credential: credential} = state, address) do
     seed? = address in state.seeds
     dial_timeout = Keyword.get(options, :dial_timeout, 5_000)
     dial_timeout = if seed?, do: dial_timeout, else: min(dial_timeout, @member_dial_timeout)
@@ -434,15 +484,46 @@ defmodule Hoarddb.Client do
       |> Keyword.take(@link_options)
       |> Keyword.put(:dial_timeout, dial_timeout)
       |> Keyword.put(:address, address)
+      |> Keyword.put(:derived, Credential.derived(credential))
 
     case Link.start_link(link_options) do
       {:ok, link} ->
+        state = keep_login(state, link)
         {:ok, link, %{state | links: Map.put(state.links, address, link)}}
+
+      {:error, %Link.Error{kind: :salt_mismatch, offer: offer}} ->
+        {error, credential} = Credential.foreign(credential, offer, address, clock.now.())
+        hold_address(%{state | credential: credential}, address, error, @dial_hold_ms)
 
       {:error, %Link.Error{kind: kind} = error} ->
         hold = if kind in [:connection_failed, :timeout], do: @dial_hold_ms, else: @trust_hold_ms
-        holds = Map.put(state.holds, address, {clock.now.() + hold, Error.from_link(error)})
-        {:error, Error.from_link(error), %{state | holds: holds}}
+        hold_address(state, address, error, hold)
     end
+  end
+
+  # The first successful login keeps its keys and lets the password go: every later
+  # connection answers from the keys. A login on kept keys drops a lagging-node
+  # sighting. The keys are kept only once a login succeeded, so a refused password
+  # is never remembered as a derivation.
+  defp keep_login(%State{credential: credential, options: options} = state, link) do
+    case Credential.derived(credential) do
+      nil ->
+        credential = Credential.keep(credential, Link.derived(link))
+        %{state | credential: credential, options: Keyword.delete(options, :password)}
+
+      _kept ->
+        %{state | credential: Credential.accepted(credential)}
+    end
+  end
+
+  defp hold_address(
+         %State{clock: clock, holds: holds} = state,
+         address,
+         %Link.Error{} = error,
+         for_ms
+       ) do
+    client_error = Error.from_link(error)
+    holds = Map.put(holds, address, {clock.now.() + for_ms, client_error})
+    {:error, client_error, %{state | holds: holds}}
   end
 end

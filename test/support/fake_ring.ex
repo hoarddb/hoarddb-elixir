@@ -40,6 +40,8 @@ defmodule Hoarddb.Test.FakeRing do
   @error 0xA2
   @topology 222
   @admin 221
+  # Every member holds one copy of the account, so they challenge with one salt.
+  @account_salt <<7::128>>
 
   defstruct [:names, :addresses, :fingerprint, :agent]
 
@@ -267,7 +269,10 @@ defmodule Hoarddb.Test.FakeRing do
     # A client that refuses this node's key closes before it logs in: that ends the
     # connection quietly, as a real node's does.
     with {:ok, socket} <- :ssl.handshake(transport, 10_000),
-         :ok <- FakeNode.login_if_open(socket, "ada", "correct horse battery") do
+         :ok <-
+           FakeNode.login_if_open(socket, "ada", "correct horse battery",
+             salt: salt_for(ring, name)
+           ) do
       Agent.update(ring.agent, fn s ->
         %{
           s
@@ -277,7 +282,18 @@ defmodule Hoarddb.Test.FakeRing do
       end)
 
       loop(socket, name, handler, ring)
+    else
+      :challenged_only -> Agent.update(ring.agent, &bump(&1, {:challenged_only, name}))
+      _ended -> :ok
     end
+  end
+
+  defp bump(state, key), do: %{state | kv: Map.update(state.kv, key, 1, &(&1 + 1))}
+
+  # `put(ring, {:salt, member}, salt)` makes a member challenge with that salt: a
+  # node that has not applied the account's latest change, or one that has.
+  defp salt_for(ring, name) do
+    get(ring, {:salt, name}) || @account_salt
   end
 
   defp loop(socket, name, handler, ring) do

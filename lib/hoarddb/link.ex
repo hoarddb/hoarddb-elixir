@@ -37,7 +37,12 @@ defmodule Hoarddb.Link do
   ## Options
 
     * `:address` - `host:port`, `[v6]:port` or a bare host (port 7433).
-    * `:user`, `:password` - the account.
+    * `:user`, `:password` - the account. `:password` may be left out when
+      `:derived` is given.
+    * `:derived` - the keys of an earlier login (`derived/1`, `Hoarddb.Link.Login`):
+      the login answers the challenge from them and runs no Argon2id, and a
+      challenge at another salt fails with `:salt_mismatch` before any proof is
+      sent.
     * `:fingerprint` / `:fingerprints` - the key the server printed at start.
     * `:known_servers` - the path of a known-servers trust file, used when no
       fingerprint is given.
@@ -65,7 +70,7 @@ defmodule Hoarddb.Link do
   defmodule State do
     @moduledoc false
     @enforce_keys [:socket, :address, :info]
-    defstruct [:socket, :address, :info, buffer: <<>>, pending: %{}]
+    defstruct [:socket, :address, :info, :derived, buffer: <<>>, pending: %{}]
   end
 
   @doc """
@@ -77,12 +82,14 @@ defmodule Hoarddb.Link do
   def start_link(options) when is_list(options) do
     with {:ok, address} <- fetch_string(options, :address),
          {:ok, user} <- fetch_string(options, :user),
-         {:ok, password} <- fetch_string(options, :password),
+         {:ok, password} <- password(options),
          {:ok, policy} <- Policy.from_options(address, options),
          {:ok, host, port} <- split_address(address),
          {:ok, socket} <- dial(address, host, port, options),
-         {:ok, info} <- authenticate(socket, address, policy, user, password, options) do
-      case GenServer.start_link(__MODULE__, %State{socket: socket, address: address, info: info}) do
+         {:ok, info, derived} <- authenticate(socket, address, policy, user, password, options) do
+      state = %State{socket: socket, address: address, info: info, derived: derived}
+
+      case GenServer.start_link(__MODULE__, state) do
         {:ok, pid} ->
           :ok = :ssl.controlling_process(socket, pid)
           GenServer.cast(pid, :activate)
@@ -125,11 +132,20 @@ defmodule Hoarddb.Link do
   @spec info(GenServer.server()) :: Login.info()
   def info(link), do: GenServer.call(link, :info)
 
+  @doc "The keys this connection's login used, for the next connection of the same account."
+  @spec derived(GenServer.server()) :: Login.derived()
+  def derived(link), do: GenServer.call(link, :derived)
+
   @doc "Closes the connection; calls still waiting end with a connection-ended error."
   @spec close(GenServer.server()) :: :ok
   def close(link), do: GenServer.stop(link, :normal)
 
   ## connect
+
+  # With kept keys the password is not needed (the client no longer holds it).
+  defp password(options) do
+    if Keyword.get(options, :derived), do: {:ok, nil}, else: fetch_string(options, :password)
+  end
 
   defp fetch_string(options, key) do
     case Keyword.get(options, key) do
@@ -222,9 +238,15 @@ defmodule Hoarddb.Link do
 
     with {:ok, der} <- peer_certificate(socket, address),
          :ok <- Policy.verify(policy, address, der),
-         {:ok, info} <-
-           Login.run(user, password, address, &login_exchange(socket, address, &1, &2, timeout)) do
-      {:ok, info}
+         {:ok, info, derived} <-
+           Login.login(
+             user,
+             password,
+             address,
+             &login_exchange(socket, address, &1, &2, timeout),
+             Keyword.get(options, :derived)
+           ) do
+      {:ok, info, derived}
     else
       {:error, error} ->
         :ssl.close(socket)
@@ -322,6 +344,9 @@ defmodule Hoarddb.Link do
 
   @impl GenServer
   def handle_call(:info, _from, %State{info: info} = state), do: {:reply, info, state}
+
+  def handle_call(:derived, _from, %State{derived: derived} = state),
+    do: {:reply, derived, state}
 
   def handle_call({:call, bytes, timeout}, from, %State{} = state) do
     case request_id(bytes) do

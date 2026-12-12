@@ -20,17 +20,24 @@ defmodule Hoarddb.Link.Error do
   Kinds: `:bad_option`, `:no_trust`, `:pin_mismatch`, `:key_changed`,
   `:unknown_server`, `:unsupported_key`, `:trust_store`, `:connection_failed`,
   `:connection_ended`, `:timeout`, `:bad_request`, `:duplicate_request_id`,
-  `:rejected`, `:challenge_refused`, `:server_proof_failed`, `:protocol_mismatch`,
+  `:rejected`, `:lagging_node`, `:password_changed`, `:salt_mismatch`, `:challenge_refused`, `:server_proof_failed`, `:protocol_mismatch`,
   `:rate_limited`, `:server_unavailable`, `:exchange_broken`, `:unexpected_reply`.
   `fingerprint` is the key the server presented, when a trust refusal has one.
+
+  `:lagging_node` is a node that may not have applied the account's latest change
+  yet (retry, or use another node); `:password_changed` ends the client's login for
+  good (make a new client with the new password); `:salt_mismatch` is the raw
+  finding of one connection, which `Hoarddb.Client` turns into one of those two,
+  and `offer` holds the `{salt, work_factors}` the node challenged with.
   """
 
-  defexception [:kind, :message, :fingerprint]
+  defexception [:kind, :message, :fingerprint, :offer]
 
   @type t :: %__MODULE__{
           kind: atom(),
           message: String.t(),
-          fingerprint: String.t() | nil
+          fingerprint: String.t() | nil,
+          offer: {binary(), Hoarddb.Auth.Scram.Parameters.t()} | nil
         }
 
   @doc false

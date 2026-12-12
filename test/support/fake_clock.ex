@@ -38,6 +38,11 @@ defmodule Hoarddb.Test.FakeClock do
     {clock, agent}
   end
 
+  @doc "Moves the clock forward by `milliseconds` without recording a wait."
+  @spec advance(pid(), non_neg_integer()) :: :ok
+  def advance(agent, milliseconds),
+    do: Agent.update(agent, fn s -> %{s | now: s.now + milliseconds} end)
+
   @doc "The waits asked for so far, oldest first, in milliseconds."
   @spec waits(pid()) :: [non_neg_integer()]
   def waits(agent), do: agent |> Agent.get(& &1.waits) |> Enum.reverse()
