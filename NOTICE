@@ -1,0 +1,22 @@
+hoardDB Elixir driver
+Copyright 2026 Boeger IT Sh.p.k
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This product includes software developed by third parties. Each is used under
+its own licence, reproduced in that project's source distribution:
+
+  argon2_elixir 5.0.0
+    Licence: Apache License 2.0
+    Used for: Argon2id in the challenge-response login, behind one internal
+    module so a replacement touches one file. The package compiles the Argon2
+    reference C code, which its authors licence under CC0 1.0 or Apache License
+    2.0, at your option (the notice at the top of argon2.h in the package).
+
+  elixir_make 0.10.1
+    Licence: Apache License 2.0
+    Used at build time only, not linked into a release: it runs the package's
+    Makefile, which is what builds the Argon2 NIF.
+
+scripts/compliance.sh fails on a package that is not in its table of allowed
+licences.

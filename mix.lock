@@ -1,0 +1,4 @@
+%{
+  "argon2_elixir": {:hex, :argon2_elixir, "5.0.0", "a36f338420dc044c8128028ba5448048e63a1b62920c91875d4cd7dcf735d7ee", [:make, :mix], [{:elixir_make, "~> 0.6", [hex: :elixir_make, repo: "hexpm", optional: false]}], "hexpm", "a505f1a586a1a1d0d111fc7a48edb83a63b485103ec997a1d5796fb80a255378"},
+  "elixir_make": {:hex, :elixir_make, "0.10.1", "f5a44ab6b48421de1c4fd33c147e22cd2f82fd86e8a9a4d24809d466cad63c5e", [:mix], [], "hexpm", "ce1eaa234bc87f0279718e793fd6f8ad35b4e8ee8d412329e3879eee8d40adba"},
+}
