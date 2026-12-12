@@ -13,4 +13,5 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-ExUnit.start()
+# The live tests need a real ring: scripts/live-ring.sh starts one and runs them with --only live.
+ExUnit.start(exclude: [:live])

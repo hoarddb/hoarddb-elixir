@@ -475,6 +475,25 @@ defmodule Hoarddb.Conformance.TrustTest do
 
   defp message_has_fix?(message) when is_binary(message), do: String.contains?(message, "Fix:")
 
+  describe "the order of the trust rules" do
+    alias Hoarddb.Trust.Policy
+
+    @pin "SHA256:" <> String.duplicate("a", 64)
+
+    test "a pin wins over a known-servers file and over insecure" do
+      assert {:ok, %Policy{mode: {:pins, [@pin]}}} =
+               Policy.from_options("h:7433", fingerprint: @pin, insecure: true)
+
+      assert {:ok, %Policy{mode: {:pins, [@pin]}}} =
+               Policy.from_options("h:7433", fingerprint: @pin, known_servers: "/some/file")
+    end
+
+    test "a known-servers file wins over insecure" do
+      assert {:ok, %Policy{mode: {:known_servers, "/some/file"}}} =
+               Policy.from_options("h:7433", known_servers: "/some/file", insecure: true)
+    end
+  end
+
   defp file_mode(path), do: Bitwise.band(File.stat!(path).mode, 0o777)
 
   defp unique_suffix, do: "#{System.unique_integer([:positive])}-#{System.pid()}"

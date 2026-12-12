@@ -18,7 +18,58 @@ defmodule Hoarddb do
   A client for the hoardDB ring wire protocol.
 
   Ring mode only: a connection names one node, and the node routes each request to
-  the bucket's owner. The connection, the codec and the routing live in their own
-  modules; this one is the entry point the later steps fill in.
+  the bucket's owner. `connect/1` returns the client, `bucket/3` a handle on one
+  bucket, and `Hoarddb.Bucket` and `Hoarddb.Store` hold the verbs.
+
+  ```elixir
+  alias Hoarddb.Bson.Value
+
+  {:ok, client} =
+    Hoarddb.connect(
+      seeds: ["localhost:7433"],
+      user: "ada",
+      password: "secret",
+      fingerprint: "SHA256:..."
+    )
+
+  users = Hoarddb.bucket(client, "app", "User")
+  {:ok, _} = Hoarddb.Bucket.insert(users, "ada", Name: Value.string("Ada"))
+  {:ok, ada} = Hoarddb.Bucket.get(users, "ada")
+  ```
   """
+
+  @doc """
+  Starts a client and returns it. Nothing is dialled until the first request; a
+  missing or mixed option fails here, naming the option and the fix. The options
+  are those of `Hoarddb.Client.start_link/1`.
+
+  ```elixir
+  {:ok, client} =
+    Hoarddb.connect(seeds: ["localhost:7433"], user: "ada", password: "secret", insecure: true)
+  ```
+  """
+  @spec connect(keyword()) :: {:ok, pid()} | {:error, Hoarddb.Client.Error.t()}
+  def connect(options) when is_list(options), do: Hoarddb.Client.start_link(options)
+
+  @doc """
+  A handle on the bucket `name` of `database`. It holds no connection and does no
+  I/O.
+
+  ```elixir
+  users = Hoarddb.bucket(client, "app", "User")
+  ```
+  """
+  @spec bucket(GenServer.server(), String.t(), String.t()) :: Hoarddb.Bucket.t()
+  def bucket(client, database, name) when is_binary(database) and is_binary(name),
+    do: %Hoarddb.Bucket{client: client, database: database, name: name}
+
+  @doc """
+  Ends every connection of the client.
+
+  ```elixir
+  :ok = Hoarddb.close(client)
+  ```
+  """
+  @spec close(GenServer.server()) :: :ok
+  def close(client), do: Hoarddb.Client.close(client)
 end

@@ -22,6 +22,8 @@
 #               (SPDX line plus the notice the other clients carry); never BSL
 #   names       no other database product, and no compatibility claim, is named in
 #               any file except the two scripts that must hold the pattern
+#   examples    README.md and every runnable example (examples/*.exs and the shared
+#               helper) exist, so a clone can be tried in five minutes
 #   dependency  every dependency mix.exs declares, and every package mix.lock
 #               pins, is a row of the table below, at the version the table names
 #
@@ -194,8 +196,27 @@ EOF
     echo "dependency: $total declared and $locked locked, all from the table"
 }
 
+# --- README and examples ------------------------------------------------------
+# One runnable script per store type and API area, plus the helper they share.
+required_examples='examples/support/example.exs examples/documents.exs examples/queues.exs examples/hash_store.exs examples/btree_store.exs examples/heap_store.exs examples/blob_store.exs examples/errors.exs'
+
+check_examples() {
+    [ -f README.md ] ||
+        fail "examples: README.md is missing. Fix: write it (what the driver is, install, a quickstart, options, errors, status)."
+    [ -f README.md ] && grep -q 'phase 1a' README.md &&
+        fail "examples: README.md still describes the driver as not usable. Fix: rewrite its status section for the finished client."
+    count=0
+    for example in $required_examples; do
+        count=$((count + 1))
+        [ -f "$example" ] ||
+            fail "examples: $example is missing. Fix: add the runnable script (see the examples table in README.md) so every store type ships a working example."
+    done
+    echo "examples: README.md and $count example files"
+}
+
 check_project
 check_headers
+check_examples
 check_names
 check_dependency
 exit "$failed"

@@ -112,6 +112,11 @@ make_tree() { # $1 directory
     write_mix_lock "$1/mix.lock"
     write_file "$1/.formatter.exs" '[]'
     write_source "$1/lib/hoarddb.ex"
+    write_file "$1/README.md" 'README'
+    mkdir -p "$1/examples/support"
+    for example in support/example documents queues hash_store btree_store heap_store blob_store errors; do
+        write_file "$1/examples/$example.exs" 'IO.puts("example")'
+    done
     write_file "$1/test/test_helper.exs" 'ExUnit.start()'
 }
 
@@ -167,7 +172,16 @@ rm -f "$work/lock/mix.lock"
 write_mix_lock "$work/lock/mix.lock" '"jason": {:hex, :jason, "1.4.4", "11", [:mix], [], "hexpm", "22"},'
 run_case "a locked package outside the table fails" "$work/lock" 1 "mix.lock" "jason"
 
-# 7. This tree: the gate of step E1, and the last to go green.
+# 7. A listed example that is missing, and a missing README.
+make_tree "$work/example" || exit 2
+rm -f "$work/example/examples/heap_store.exs"
+run_case "a missing example fails" "$work/example" 1 "examples/heap_store.exs" "Fix:"
+
+make_tree "$work/readme" || exit 2
+rm -f "$work/readme/README.md"
+run_case "a missing README fails" "$work/readme" 1 "README.md" "Fix:"
+
+# 8. This tree: the gate of step E1, and the last to go green.
 run_case "the real tree passes" "$here" 0
 
 if [ "$failures" -ne 0 ]; then
