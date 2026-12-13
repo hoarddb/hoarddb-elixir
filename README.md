@@ -22,7 +22,7 @@ end
 mix deps.get
 ```
 
-You need Elixir 1.18 and a C compiler: the one dependency, `argon2_elixir`, builds a small native library for the Argon2id password step.
+You need Elixir 1.18 and a C compiler: the one dependency, `argon2_elixir`, builds a small native library for the Argon2id password step. On Debian or Ubuntu: `sudo apt install build-essential erlang-dev`.
 
 ## Quickstart
 

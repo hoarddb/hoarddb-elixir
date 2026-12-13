@@ -17,11 +17,12 @@ defmodule Hoarddb.MixProject do
   use Mix.Project
 
   @source_url "https://github.com/hoarddb/hoarddb-elixir"
+  @version "0.1.0"
 
   def project do
     [
       app: :hoarddb,
-      version: "0.1.0",
+      version: @version,
       description: description(),
       package: package(),
       source_url: @source_url,
@@ -29,7 +30,8 @@ defmodule Hoarddb.MixProject do
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
-      deps: deps()
+      deps: deps(),
+      docs: docs()
     ]
   end
 
@@ -63,7 +65,48 @@ defmodule Hoarddb.MixProject do
     ]
   end
 
+  # ex_doc is dev-only: it builds the API pages and is not part of what ships
+  # (package/0 lists the files) or of a user's dependency tree.
   defp deps do
-    [{:argon2_elixir, "== 5.0.0"}]
+    [
+      {:argon2_elixir, "== 5.0.0"},
+      {:ex_doc, "== 0.40.5", only: :dev, runtime: false}
+    ]
+  end
+
+  defp docs do
+    [
+      main: "readme",
+      extras: ["README.md", "CHANGELOG.md"],
+      source_url: @source_url,
+      source_ref: "v#{@version}",
+      groups_for_modules: [
+        "Client API": [Hoarddb, Hoarddb.Bucket, Hoarddb.Store],
+        Results: [
+          Hoarddb.Entry,
+          Hoarddb.EntryPage,
+          Hoarddb.ElementPage,
+          Hoarddb.IncResult,
+          Hoarddb.WriteResult
+        ],
+        Errors: [Hoarddb.Client.Error, Hoarddb.Link.Error, Hoarddb.Bson.ProtocolError],
+        "Connection and login": [
+          Hoarddb.Link.Credential,
+          Hoarddb.Link.Login,
+          Hoarddb.Auth.Argon2id,
+          Hoarddb.Auth.Scram
+        ],
+        "Trust and topology": [
+          ~r/^Hoarddb\.Trust\./,
+          ~r/^Hoarddb\.Ring\./,
+          Hoarddb.Client.BucketHeader,
+          Hoarddb.Client.Clock,
+          Hoarddb.Client.Retry,
+          Hoarddb.Client.Topology
+        ],
+        BSON: ~r/^Hoarddb\.Bson\./,
+        "Wire format": ~r/^Hoarddb\.Wire\./
+      ]
+    ]
   end
 end

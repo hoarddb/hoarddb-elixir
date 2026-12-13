@@ -146,8 +146,19 @@ EOF
 # argon2_elixir 5.0.0 dropped the comeonin dependency its 4.x releases had: its own
 # mix.exs now asks for elixir_make only (runtime: false), so nothing else resolves
 # and nothing else may be added here without the same reading.
+#
+# The last six rows are the dev-only documentation generator and what it pulls in
+# (ex_doc, only: :dev, runtime: false): they build the API pages with `mix docs`,
+# are not in the package's file list and not among its Hex requirements, so no
+# user of the driver compiles or links them.
 allowed_deps='argon2_elixir 5.0.0 Apache-2.0
-elixir_make 0.10.1 Apache-2.0'
+elixir_make 0.10.1 Apache-2.0
+ex_doc 0.40.5 Apache-2.0
+earmark_parser 1.4.46 Apache-2.0
+makeup 1.2.3 BSD-2-Clause
+makeup_elixir 1.0.1 BSD-2-Clause
+makeup_erlang 1.1.0 BSD-2-Clause
+nimble_parsec 1.4.2 Apache-2.0'
 
 in_table() { # $1 name, $2 version
     printf '%s\n' "$allowed_deps" |
