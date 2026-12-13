@@ -6,14 +6,13 @@ Licence: Apache-2.0. Needs Elixir 1.18.
 
 ## Install
 
-The Hex package is not published yet, so there is nothing to fetch from hex.pm. Add the driver as a path or git dependency in your `mix.exs`:
+Add the driver to the deps in your `mix.exs`:
 
 ```elixir
 defp deps do
   [
-    # from a clone next to your project:
-    {:hoarddb, path: "../hoarddb-elixir"}
-    # or straight from git:
+    {:hoarddb, "~> 0.1"}
+    # or, to track main, straight from git:
     # {:hoarddb, git: "https://github.com/hoarddb/hoarddb-elixir.git"}
   ]
 end
@@ -56,7 +55,7 @@ Five steps from nothing to an insert and a get. You need `git`, `make` and Go fo
    export HOARDDB_FINGERPRINT=$(grep -o 'SHA256:[0-9a-f]*' server.log | head -1)
    ```
 
-4. In the driver's directory, fetch the dependencies and run the documents example:
+4. In a clone of the driver (the examples are not in the Hex package), fetch the dependencies and run the documents example:
 
    ```bash
    export HOARDDB_ADDRESS=127.0.0.1:7433 HOARDDB_USER=admin HOARDDB_PASSWORD="$HOARDDB_ROOT_PASSWORD"
@@ -132,7 +131,7 @@ Two reads to know: `list` is node-local, so it answers only for the member you a
 
 ## Examples
 
-Each script reads `HOARDDB_ADDRESS`, `HOARDDB_USER`, `HOARDDB_PASSWORD` and `HOARDDB_FINGERPRINT` (and `HOARDDB_DATABASE`, default `app`) and stops with a message naming any that is missing. On a ring whose members have different keys, `HOARDDB_FINGERPRINT` may list them, comma separated. They use the bucket from step 2 and clean up the documents they make. Run one from this directory with `mix run examples/<name>.exs`.
+Each script reads `HOARDDB_ADDRESS`, `HOARDDB_USER`, `HOARDDB_PASSWORD` and `HOARDDB_FINGERPRINT` (and `HOARDDB_DATABASE`, default `app`) and stops with a message naming any that is missing. On a ring whose members have different keys, `HOARDDB_FINGERPRINT` may list them, comma separated. They use the bucket from step 2 and clean up the documents they make. The scripts are not in the Hex package: get them from [the examples folder on GitHub](https://github.com/hoarddb/hoarddb-elixir/tree/main/examples) or a clone, and run one from the clone's directory with `mix run examples/<name>.exs`.
 
 | Example | Shows |
 |---|---|
@@ -148,7 +147,7 @@ Each script reads `HOARDDB_ADDRESS`, `HOARDDB_USER`, `HOARDDB_PASSWORD` and `HOA
 
 Phase 1 is the client for a running ring: connect, trust, login, routing to the owner node, retries that never apply a write twice, every document verb, every store verb, and the errors above.
 
-Not yet in the driver: connection pools, request pipelining, administration and DDL verbs (create database, bucket, user), leases, aggregates, get-many and batch calls, URI connection strings, and the Hex package. Create databases and buckets with the `hoarddb` command line for now.
+Not yet in the driver: connection pools, request pipelining, administration and DDL verbs (create database, bucket, user), leases, aggregates, get-many and batch calls, and URI connection strings. Create databases and buckets with the `hoarddb` command line for now.
 
 ## Clean room
 

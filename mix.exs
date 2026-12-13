@@ -16,10 +16,16 @@
 defmodule Hoarddb.MixProject do
   use Mix.Project
 
+  @source_url "https://github.com/hoarddb/hoarddb-elixir"
+
   def project do
     [
       app: :hoarddb,
       version: "0.1.0",
+      description: description(),
+      package: package(),
+      source_url: @source_url,
+      homepage_url: @source_url,
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
@@ -36,6 +42,25 @@ defmodule Hoarddb.MixProject do
   # a release built with :hoarddb from starting without them.
   def application do
     [extra_applications: [:crypto, :logger, :ssl]]
+  end
+
+  defp description do
+    "Elixir client for the hoardDB ring: log in, then read and write documents " <>
+      "and the stores (FIFO, LIFO, hash, btree, heap, blob) each document owns."
+  end
+
+  # Ships the library and its licence files only. Tests, test vectors, scripts and
+  # examples stay in the repository: the README links the examples on GitHub.
+  defp package do
+    [
+      name: "hoarddb",
+      licenses: ["Apache-2.0"],
+      links: %{
+        "GitHub" => @source_url,
+        "Changelog" => @source_url <> "/blob/main/CHANGELOG.md"
+      },
+      files: ~w(lib mix.exs README.md LICENSE NOTICE)
+    ]
   end
 
   defp deps do
